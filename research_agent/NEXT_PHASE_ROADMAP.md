@@ -21,6 +21,8 @@ The current system already has a strong foundation:
 - Shows source scores and failed pages in the browser UI.
 - Allows per-run max-iteration and model choices in the browser UI.
 - Supports cooperative run cancellation from the browser UI.
+- Uses SQLite for search, scrape, LLM response caching, and UI run history.
+- Uses adaptive planning depth: 3 sub-questions for simple prompts, 5-7 for harder prompts.
 
 ## Recommended Build Order
 
@@ -131,7 +133,28 @@ Before making the agent more complex, the UI should help you see:
 - `pythonbackend/web/app.js`
 - `pythonbackend/agent/orchestrator.py`
 
-## Phase 7: Better Rate-Limit Handling
+## Phase 7: SQLite Cache, Run History, And Adaptive Depth
+
+Status: first slice implemented.
+
+### Goal
+
+Avoid repeating expensive work and make research depth match question difficulty.
+
+### What Was Built
+
+- SQLite database at `cache/research_agent.sqlite3`.
+- Search cache by normalized query and result count.
+- Scrape cache by normalized URL.
+- LLM response cache by model, base URL, prompt hash, temperature, and token setting.
+- UI run history with output links and answer previews.
+- Cache expiry defaults to 7 days.
+- Simple questions plan 3 sub-questions.
+- Medium questions plan 5 sub-questions.
+- Difficult questions can plan up to 7 sub-questions.
+- Difficult questions get a stronger writer prompt and larger writer token budget.
+
+## Phase 8: Better Rate-Limit Handling
 
 ### Goal
 
@@ -165,7 +188,7 @@ If still too large, skip evaluator and write with current evidence.
 - `pythonbackend/agent/writer.py`
 - `pythonbackend/agent/orchestrator.py`
 
-## Phase 8: Better Fact Extraction
+## Phase 9: Better Fact Extraction
 
 ### Goal
 
@@ -216,7 +239,7 @@ Each extracted fact should include:
 - `pythonbackend/agent/knowledge_base.py`
 - `pythonbackend/agent/llm.py`
 
-## Phase 9: Better Citations
+## Phase 10: Better Citations
 
 ### Goal
 
@@ -261,7 +284,7 @@ Before final answer is saved:
 - `pythonbackend/agent/knowledge_base.py`
 - new `pythonbackend/agent/citations.py`
 
-## Phase 10: Better Persistence
+## Phase 11: Better Persistence
 
 ### Goal
 
@@ -302,7 +325,7 @@ SQLite is local, simple, and does not require a server.
 - reopen old debug records.
 - compare runs.
 
-## Phase 11: Local Documents
+## Phase 12: Local Documents
 
 ### Goal
 
@@ -342,7 +365,7 @@ User selects local folder
 - DOCX: `python-docx`.
 - Markdown: standard text reading.
 
-## Phase 12: Better Report Formats
+## Phase 13: Better Report Formats
 
 ### Goal
 
@@ -371,7 +394,7 @@ Export reports in more formats.
 The best immediate next step is:
 
 ```text
-Phase 7: better rate-limit and prompt-size handling
+Phase 8: better rate-limit and prompt-size handling
 ```
 
 Reason:

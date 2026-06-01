@@ -15,8 +15,9 @@ Use this document when you want to explain the project to teammates, reviewers, 
 
 ```mermaid
 flowchart TD
-    A[User question] --> B[Planner LLM]
-    B --> C[3 sub-questions]
+    A[User question] --> A2[Orchestrator estimates difficulty]
+    A2 --> B[Planner LLM]
+    B --> C[3, 5, or 7 sub-questions]
     C --> D[Search tool]
     D --> E{Cache hit?}
     E -->|yes| F[Cached search results]
@@ -31,11 +32,17 @@ flowchart TD
     K --> N[Knowledge base builder]
     M --> N
     N --> O[Source scoring + fact extraction]
-    O --> P[Evaluator LLM]
-    P -->|missing coverage| D
-    P -->|enough evidence| Q[Writer LLM]
+    O --> P{LLM cache hit?}
+    P -->|yes| P2[Cached evaluator response]
+    P -->|no| P3[Evaluator LLM]
+    P3 --> P4[Save LLM cache]
+    P2 --> T{Coverage decision}
+    P4 --> T
+    T -->|missing coverage| D
+    T -->|enough evidence| Q[Writer LLM with LLM cache]
     Q --> R[Markdown answer + citations]
     R --> S[outputs/*.md + debug JSON + log]
+    S --> U[SQLite run history]
 ```
 
 ## Module Map
@@ -46,9 +53,9 @@ flowchart TD
 | `ui.py` | Starts the local web UI |
 | `pythonbackend/web_server.py` | HTTP API + static UI |
 | `pythonbackend/agent/orchestrator.py` | Main loop controller |
-| `pythonbackend/agent/planner.py` | Turns one question into 3 sub-questions |
+| `pythonbackend/agent/planner.py` | Turns one question into adaptive sub-questions |
 | `pythonbackend/agent/tools.py` | Web search + scraping |
-| `pythonbackend/agent/cache.py` | Disk cache for search and scrape results |
+| `pythonbackend/agent/cache.py` | SQLite cache for search, scrape, LLM responses, and run history |
 | `pythonbackend/agent/knowledge_base.py` | Scores sources and extracts facts |
 | `pythonbackend/agent/evaluator.py` | Decides if more searching is needed |
 | `pythonbackend/agent/writer.py` | Writes the final cited report |
@@ -71,22 +78,28 @@ The loop stops when:
 
 ## Cache Behavior
 
-The cache lives in `research_agent/cache/`:
+The cache lives in `research_agent/cache/research_agent.sqlite3`.
 
-- `cache/search/` stores search provider results by normalized query
-- `cache/scrape/` stores scrape outcomes by URL
+It stores:
+
+- search provider results by normalized query and result count.
+- scrape outcomes and readable text by URL.
+- LLM responses by model, base URL, prompt hash, temperature, and token setting.
+- UI run history with output file links and answer previews.
 
 Why it matters:
 
 - repeat runs on similar topics are much faster,
+- repeated planner/evaluator/writer prompts can avoid extra LLM calls,
 - failed scrapes are not retried constantly within the TTL,
-- search API usage drops during demos and development
+- search API usage drops during demos and development,
+- previous UI runs remain visible after server restart
 
 Configure in `.env`:
 
 ```env
 CACHE_ENABLED=true
-CACHE_TTL_HOURS=48
+CACHE_TTL_HOURS=168
 ```
 
 Clear cache from the API:
@@ -100,6 +113,7 @@ curl -X POST http://127.0.0.1:8765/api/cache/clear
 | Panel | What it shows |
 |-------|----------------|
 | Run Monitor | Live logs and elapsed time |
+| Run History | Saved runs from SQLite |
 | Sources | Scored sources table (collapsible) |
 | Failed Pages | Scrape failures (collapsible) |
 | Knowledge Facts | Extracted fact records (collapsible) |

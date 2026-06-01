@@ -2,7 +2,7 @@
 
 ## 1. Product Summary
 
-The Local Deep Research Agent is a lightweight research assistant that runs on a user's local machine. It accepts a research question, decomposes it into sub-questions, searches the web, scrapes source pages, scores source quality, stores source-backed facts in a structured knowledge base, evaluates whether important information is missing, loops when needed, and produces a cited Markdown research report.
+The Local Deep Research Agent is a lightweight research assistant that runs on a user's local machine. It accepts a research question, estimates its complexity, decomposes it into adaptive sub-questions, searches the web, scrapes source pages, scores source quality, stores source-backed facts in a structured knowledge base, evaluates whether important information is missing, loops when needed, and produces a cited Markdown research report.
 
 The product is intentionally local-first and simple. It is not a hosted SaaS, not a multi-agent framework, not a vector database system, and not a full autonomous research platform. The purpose is to create a working end-to-end research prototype that exposes real failure points early: LLM limits, search failures, scraping failures, weak sources, missing evidence, and citation quality.
 
@@ -16,13 +16,15 @@ The product is intentionally local-first and simple. It is not a hosted SaaS, no
 - Provide a local animated UI for testing runs, logs, errors, and outputs.
 - Let the browser UI control max iterations and role-specific models per run.
 - Let the browser UI request cancellation of active runs.
+- Cache repeated search, scrape, and LLM work in local SQLite.
+- Show saved run history in the browser UI.
 - Add reliability features without overbuilding: timeouts, retries, fallback search, scraper error handling, and logs.
 
 ## 3. Non-Goals
 
 - No hosted deployment.
 - No authentication or users.
-- No database.
+- No hosted database. The only database is local SQLite for cache and run history.
 - No vector store.
 - No browser automation.
 - No queue system.
@@ -55,6 +57,7 @@ research_agent/
       planner.py
       tools.py
       evaluator.py
+      cache.py
       knowledge_base.py
       writer.py
       orchestrator.py
@@ -77,7 +80,7 @@ research_agent/
 
 File: `pythonbackend/agent/planner.py`
 
-The planner makes one LLM call to generate exactly 3 focused sub-questions from the original research question. It expects JSON but includes parsing fallback behavior for bullet-style outputs. If fewer than 3 usable questions are returned, it fills gaps with deterministic fallback questions.
+The orchestrator estimates question complexity, then the planner makes one LLM call to generate the requested number of focused sub-questions. Simple questions usually use 3 sub-questions. More complex questions use 5 or up to 7 sub-questions. The planner expects JSON but includes parsing fallback behavior for bullet-style outputs. If fewer usable questions are returned, it fills gaps with deterministic fallback questions.
 
 ### 6.2 Tools
 
@@ -296,8 +299,8 @@ Debug JSON includes:
 - Fact extraction is deterministic text splitting, not semantic claim extraction.
 - Citations are source-level, not quote-level.
 - Groq rate limits can constrain evaluator/writer context size.
-- The UI server stores run state in memory only.
-- Restarting the UI clears in-memory run status, but saved outputs remain.
+- The UI server stores active run state in memory only.
+- Restarting the UI clears active run status, but saved outputs and run history remain.
 - Source quality ranking is heuristic. It is useful for visibility and ordering, but it does not prove a source is true.
 
 ## 12. Acceptance Criteria
@@ -310,11 +313,13 @@ The product is working when:
 - User can choose max iterations for a UI run.
 - User can override planner/evaluator/writer models for a UI run.
 - User can request cancellation while a run is active.
-- Planner generates 3 sub-questions.
+- Planner generates adaptive sub-questions: 3 for simple questions, 5 or more for difficult questions.
 - Search runs for each sub-question.
 - Scraper handles successes and failures without crashing.
+- Search, scrape, and LLM responses can be served from SQLite cache on repeat runs.
 - Knowledge base stores source-backed facts.
 - UI displays scored sources, extracted facts, and failed pages.
+- UI displays persistent run history.
 - Evaluator loop runs and can generate follow-up queries.
 - Loop stops at `MAX_ITERATIONS`.
 - Writer produces a Markdown report with citations.
@@ -357,9 +362,22 @@ Current first-slice improvements:
 - planner/evaluator/writer model inputs.
 - knowledge-base facts viewer.
 
+### Phase 7: SQLite Cache, Run History, And Adaptive Depth
+
+Current first-slice improvements:
+
+- SQLite cache at `cache/research_agent.sqlite3`.
+- cached search results by normalized query and result count.
+- cached scraped page text by normalized URL.
+- cached LLM responses by model, base URL, prompt hash, temperature, and token setting.
+- default cache refresh after 7 days.
+- persistent UI run history with output file links and answer previews.
+- adaptive sub-question count: 3 for simple questions, 5 for medium questions, up to 7 for difficult questions.
+- longer writer instruction and larger writer token budget for difficult questions.
+
 Future UI improvements:
 
-- richer run history.
+- searchable run history.
 - source/fact filtering.
 - configurable result counts.
 - stronger cancellation for long in-flight provider calls.

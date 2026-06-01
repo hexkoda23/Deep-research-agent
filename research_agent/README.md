@@ -1,17 +1,19 @@
-# Phase 5 Local Research Agent
+# Phase 7 Local Research Agent
 
-This is a small Phase 5 prototype for a local deep research agent. It takes one research question, asks an OpenAI-compatible LLM for exactly 3 sub-questions, searches once per sub-question, scrapes the top results, scores source quality, stores source-backed facts in a structured knowledge base, asks an evaluator LLM whether anything important is missing, loops with follow-up queries when needed, and asks the LLM to write a final Markdown answer with citations.
+This is a small Phase 7 prototype for a local deep research agent. It takes one research question, estimates how complex it is, asks an OpenAI-compatible LLM for 3 focused sub-questions for simple topics or 5-7 sub-questions for harder topics, searches once per sub-question, scrapes the top results, scores source quality, stores source-backed facts in a structured knowledge base, asks an evaluator LLM whether anything important is missing, loops with follow-up queries when needed, and asks the LLM to write a cited Markdown answer.
 
 Phase 4 keeps the same simple agent, but makes the run more reliable and inspectable with timeouts, search fallback, scraper failure records, LLM retry handling, and per-run logs.
 
 Phase 5 adds simple source quality scoring and UI evidence inspection. Sources are scored with readable-text length, scrape success, recency signals, query match, reputable domains, and spam signals. The browser UI shows scored sources and failed pages separately.
 
-Phase 6 adds disk caching, parallel scraping, stronger fact ranking, writer-focused evidence trimming, collapsible evidence panels, and a shareable flow guide in `FLOW.md`.
+Phase 6 adds UI controls: cancellation, per-run model choices, max-iteration controls, and a facts viewer.
+
+Phase 7 adds a proper SQLite cache and run history. Search results, scraped pages, and LLM responses are cached by key and refreshed after 7 days by default. The UI also shows saved run history.
 
 ## What It Does
 
 - Accepts a research question from the command line.
-- Uses one planner LLM call to generate 3 focused sub-questions.
+- Uses one planner LLM call to generate adaptive sub-questions: usually 3 for simple questions, 5 for medium questions, and up to 7 for difficult questions.
 - Runs one web search per sub-question.
 - Collects the top 3 results per search.
 - Scrapes the result pages using `requests` and `BeautifulSoup`.
@@ -21,7 +23,8 @@ Phase 6 adds disk caching, parallel scraping, stronger fact ranking, writer-focu
 - After each search round, asks the evaluator: "Is there anything important missing?"
 - If the evaluator says yes, searches up to 3 follow-up queries.
 - Stops when coverage is sufficient, no new queries are returned, or `MAX_ITERATIONS` is reached.
-- Caches search and scrape results on disk to speed up repeat runs.
+- Caches search results, scraped pages, and LLM responses in local SQLite.
+- Stores UI run history in the same local SQLite database.
 - Scrapes unique URLs in parallel across workers.
 - Ranks extracted facts and sends only the strongest sources/facts to the writer.
 - Lets the UI override max iterations and planner/evaluator/writer models per run.
@@ -42,7 +45,7 @@ Phase 6 adds disk caching, parallel scraping, stronger fact ranking, writer-focu
 - No vector database.
 - No browser automation.
 - No queues, scheduling, dashboard, auth, or deployment.
-- No external database or vector store.
+- No hosted database or vector store.
 - No advanced citation engine beyond source IDs and a Sources section.
 - No ML source-ranking model. Source scoring is a simple deterministic heuristic.
 
@@ -232,13 +235,26 @@ LOG_LEVEL=INFO
 
 ```env
 CACHE_ENABLED=true
-CACHE_TTL_HOURS=48
+CACHE_TTL_HOURS=168
 SCRAPE_WORKERS=4
 ```
 
-- `CACHE_ENABLED`: store search/scrape results under `cache/` for faster repeat runs.
-- `CACHE_TTL_HOURS`: how long cached entries stay valid. `0` means no expiry.
+- `CACHE_ENABLED`: store search, scrape, LLM response cache, and UI run history in local SQLite.
+- `CACHE_TTL_HOURS`: how long cached search/scrape/LLM entries stay valid. The default is 168 hours, or 7 days. `0` means no expiry.
 - `SCRAPE_WORKERS`: number of parallel scrape workers per search round.
+
+The SQLite database is stored at:
+
+```text
+cache/research_agent.sqlite3
+```
+
+The cache stores:
+
+- search results by normalized query and result count.
+- scraped page text by normalized URL.
+- LLM responses by model, base URL, prompt hash, temperature, and token setting.
+- UI run history with output file links and answer previews.
 
 Writer quality controls:
 
@@ -246,7 +262,16 @@ Writer quality controls:
 MIN_SOURCE_SCORE=20
 MAX_WRITER_SOURCES=12
 MAX_WRITER_FACTS=60
+MIN_SUBQUESTIONS=3
+MEDIUM_SUBQUESTIONS=5
+MAX_SUBQUESTIONS=7
+WRITER_MAX_TOKENS=4096
 ```
+
+- `MIN_SUBQUESTIONS`: planner depth for simple questions.
+- `MEDIUM_SUBQUESTIONS`: planner depth for medium or multi-part questions.
+- `MAX_SUBQUESTIONS`: planner depth for difficult questions.
+- `WRITER_MAX_TOKENS`: maximum writer response budget for detailed reports.
 
 ## Run
 
@@ -270,7 +295,7 @@ Then open:
 http://127.0.0.1:8765
 ```
 
-The UI lets you enter a research question, choose max iterations, choose planner/evaluator/writer models, start or cancel a run, watch logs, inspect collapsible evidence panels (sources, failed pages, facts), preview the final answer, and open saved Markdown/debug/log files.
+The UI lets you enter a research question, choose max iterations, choose planner/evaluator/writer models, start or cancel a run, watch logs, inspect collapsible evidence panels (sources, failed pages, facts), view run history, preview the final answer, and open saved Markdown/debug/log files.
 
 The program will log each step:
 
@@ -313,6 +338,7 @@ The writer receives this structured knowledge base instead of raw scraped pages.
 - The evaluator is intentionally simple and may ask for redundant or broad follow-up queries.
 - Citations are source-level citations, not sentence-span or quote-level citations.
 - Cancellation is cooperative. If a request is already inside a search, scrape, or LLM call, it stops at the next safe checkpoint.
+- SQLite cache is local and simple. It is not a full job queue or production observability system.
 
 ## Suggested Next Improvements
 
@@ -322,4 +348,4 @@ The writer receives this structured knowledge base instead of raw scraped pages.
 - A separate factual-support evaluator pass.
 - Optional query rewriting.
 - Configurable result counts and scrape limits.
-- Persistent run history.
+- Searchable run history and report reopening from SQLite.

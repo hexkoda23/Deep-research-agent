@@ -100,6 +100,44 @@ def _safe_output_file(filename: str) -> Path | None:
     return None
 
 
+def _configured_cache():
+    settings = load_settings()
+    return configure_cache(
+        enabled=settings.cache_enabled,
+        ttl_seconds=settings.cache_ttl_hours * 3600,
+    )
+
+
+def _output_link(path: str | None) -> str | None:
+    if not path:
+        return None
+    return f"/outputs/{Path(path).name}"
+
+
+def _history_record_to_json(record: dict) -> dict:
+    settings_json = record.get("settings_json") or "{}"
+    try:
+        run_config = json.loads(settings_json)
+    except json.JSONDecodeError:
+        run_config = {}
+    return {
+        "id": record.get("id"),
+        "question": record.get("question"),
+        "status": record.get("status"),
+        "created_at": record.get("created_at"),
+        "started_at": record.get("started_at"),
+        "finished_at": record.get("finished_at"),
+        "run_config": run_config if isinstance(run_config, dict) else {},
+        "answer_preview": record.get("answer_preview"),
+        "error": record.get("error"),
+        "files": {
+            "markdown": _output_link(record.get("markdown_path")),
+            "debug": _output_link(record.get("debug_path")),
+            "log": _output_link(record.get("log_path")),
+        },
+    }
+
+
 def _parse_model_name(value: object, field_name: str) -> str | None:
     model = str(value or "").strip()
     if not model:
@@ -221,11 +259,6 @@ def _run_to_json(state: RunState) -> dict:
         end = state.finished_at or time.time()
         elapsed = round(end - state.started_at, 1)
 
-    def file_link(path: str | None) -> str | None:
-        if not path:
-            return None
-        return f"/outputs/{Path(path).name}"
-
     return {
         "id": state.id,
         "question": state.question,
@@ -236,9 +269,9 @@ def _run_to_json(state: RunState) -> dict:
         "error": state.error,
         "elapsed_seconds": elapsed,
         "files": {
-            "markdown": file_link(state.markdown_path),
-            "debug": file_link(state.debug_path),
-            "log": file_link(state.log_path),
+            "markdown": _output_link(state.markdown_path),
+            "debug": _output_link(state.debug_path),
+            "log": _output_link(state.log_path),
         },
         "evidence": {
             "sources": state.sources,
@@ -255,6 +288,10 @@ def _start_run(question: str, run_config: dict) -> RunState:
     state = RunState(id=run_id, question=question, run_config=run_config)
     with RUNS_LOCK:
         RUNS[run_id] = state
+    try:
+        _configured_cache().record_run_started(run_id, question, run_config)
+    except ConfigError:
+        pass
 
     thread = threading.Thread(target=_run_worker, args=(run_id,), daemon=True)
     thread.start()
@@ -300,12 +337,27 @@ def _run_worker(run_id: str) -> None:
             state.iterations_run = debug_summary["iterations_run"]
             state.finished_at = time.time()
             state.logs.append("Run completed")
+        try:
+            _configured_cache().record_run_finished(
+                run_id,
+                status="completed",
+                markdown_path=str(markdown_path),
+                debug_path=str(debug_path),
+                log_path=str(log_path),
+                answer=answer,
+            )
+        except ConfigError:
+            pass
     except ResearchCancelled:
         with RUNS_LOCK:
             state = RUNS[run_id]
             state.status = "cancelled"
             state.finished_at = time.time()
             state.logs.append("Run cancelled")
+        try:
+            _configured_cache().record_run_finished(run_id, status="cancelled")
+        except ConfigError:
+            pass
     except Exception as exc:
         with RUNS_LOCK:
             state = RUNS[run_id]
@@ -313,6 +365,10 @@ def _run_worker(run_id: str) -> None:
             state.error = str(exc)
             state.finished_at = time.time()
             state.logs.append(f"Run failed: {exc}")
+        try:
+            _configured_cache().record_run_finished(run_id, status="failed", error=str(exc))
+        except ConfigError:
+            pass
 
 
 def _status_payload() -> dict:
@@ -324,10 +380,7 @@ def _status_payload() -> dict:
     is_groq = "groq.com" in settings.openai_base_url.lower()
     is_custom_local = settings.openai_base_url.rstrip("/") != "https://api.openai.com/v1" and not is_groq
     llm_ready = bool(settings.openai_api_key) or is_custom_local
-    cache = configure_cache(
-        enabled=settings.cache_enabled,
-        ttl_seconds=settings.cache_ttl_hours * 3600,
-    )
+    cache = _configured_cache()
     cache_summary = cache.summary()
 
     return {
@@ -391,15 +444,21 @@ class ResearchUIHandler(BaseHTTPRequestHandler):
 
         if path == "/api/cache":
             try:
-                settings = load_settings()
+                cache = _configured_cache()
             except ConfigError as exc:
                 _json_response(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
-            cache = configure_cache(
-                enabled=settings.cache_enabled,
-                ttl_seconds=settings.cache_ttl_hours * 3600,
-            )
             _json_response(self, HTTPStatus.OK, cache.summary())
+            return
+
+        if path == "/api/history":
+            try:
+                cache = _configured_cache()
+            except ConfigError as exc:
+                _json_response(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            runs = [_history_record_to_json(record) for record in cache.list_runs(limit=25)]
+            _json_response(self, HTTPStatus.OK, {"runs": runs})
             return
 
         if path.startswith("/api/runs/"):
@@ -436,14 +495,10 @@ class ResearchUIHandler(BaseHTTPRequestHandler):
 
         if path == "/api/cache/clear":
             try:
-                settings = load_settings()
+                cache = _configured_cache()
             except ConfigError as exc:
                 _json_response(self, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
-            cache = configure_cache(
-                enabled=settings.cache_enabled,
-                ttl_seconds=settings.cache_ttl_hours * 3600,
-            )
             removed = cache.clear()
             _json_response(self, HTTPStatus.OK, {"removed": removed, "cache": cache.summary()})
             return

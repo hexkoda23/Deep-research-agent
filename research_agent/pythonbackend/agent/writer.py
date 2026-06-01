@@ -40,8 +40,8 @@ def write_final_answer(
     focused_kb = trim_knowledge_base_for_writer(
         knowledge_base,
         min_source_score=settings.min_source_score,
-        max_sources=settings.max_writer_sources,
-        max_facts=settings.max_writer_facts,
+        max_sources=settings.max_writer_sources + (4 if len(subquestions) >= settings.medium_subquestions else 0),
+        max_facts=settings.max_writer_facts + (30 if len(subquestions) >= settings.medium_subquestions else 0),
     )
     successful_sources = [source for source in focused_kb.sources if source.scraped]
     evidence_note = (
@@ -49,6 +49,12 @@ def write_final_answer(
         "cite them, and clearly say when evidence is limited."
         if len(successful_sources) < 2 or len(focused_kb.facts) < 5
         else "Use the knowledge-base facts as the only evidence."
+    )
+    length_instruction = (
+        "This is a difficult, multi-part question. Write a long, detailed report with deep sections, "
+        "practical recommendations, caveats, and clear synthesis across the sub-questions. Do not be brief."
+        if len(subquestions) >= settings.medium_subquestions
+        else "This is a simpler question. Write a clear, concise but useful answer."
     )
 
     system_prompt = (
@@ -69,11 +75,20 @@ Planner sub-questions:
 Evidence instruction:
 {evidence_note}
 
+Depth instruction:
+{length_instruction}
+
 Structured knowledge base:
 {format_knowledge_base_for_prompt(focused_kb)}
 
 Write the final answer in Markdown with useful headings. Synthesize across facts instead of summarizing each source one by one. Use citations like [S1] after claims they support.
 """
 
-    answer = call_llm(system_prompt, user_prompt.strip(), settings=settings, model=settings.writer_model)
+    answer = call_llm(
+        system_prompt,
+        user_prompt.strip(),
+        settings=settings,
+        model=settings.writer_model,
+        max_tokens=settings.writer_max_tokens,
+    )
     return _ensure_sources_section(answer, focused_kb)

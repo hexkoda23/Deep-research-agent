@@ -9,12 +9,17 @@ class PlannerError(RuntimeError):
     pass
 
 
-def _fallback_subquestions(question: str) -> list[str]:
-    return [
+def _fallback_subquestions(question: str, target_count: int = 3) -> list[str]:
+    questions = [
         f"What context and recent trends are most relevant to this question: {question}",
         f"What strategies, examples, or evidence directly address this question: {question}",
         f"What risks, constraints, and practical next steps should be considered for this question: {question}",
+        f"What market, customer, competitor, or ecosystem forces shape this question: {question}",
+        f"What examples, case studies, or benchmarks can clarify this question: {question}",
+        f"What implementation roadmap, operating model, or decision criteria should be used for this question: {question}",
+        f"What failure modes, trade-offs, and unresolved unknowns should be investigated for this question: {question}",
     ]
+    return questions[:target_count]
 
 
 def _extract_json_array(text: str) -> list[str] | None:
@@ -47,10 +52,11 @@ def _extract_bullets(text: str) -> list[str]:
     return questions
 
 
-def generate_subquestions(question: str, settings: Settings | None = None) -> list[str]:
+def generate_subquestions(question: str, settings: Settings | None = None, target_count: int = 3) -> list[str]:
     settings = settings or load_settings()
+    target_count = max(3, min(target_count, settings.max_subquestions))
     system_prompt = (
-        "You are a research planner. Return exactly 3 focused sub-questions that would help "
+        f"You are a research planner. Return exactly {target_count} focused sub-questions that would help "
         "answer the user's research question with current, web-searchable evidence. Prefer "
         "angles that cover context, evidence, and practical implications. Return only a JSON "
         "array of strings."
@@ -58,20 +64,20 @@ def generate_subquestions(question: str, settings: Settings | None = None) -> li
     user_prompt = (
         f"Research question:\n{question}\n\n"
         "Today's context year: 2026.\n"
-        "Return exactly 3 sub-questions."
+        f"Return exactly {target_count} sub-questions."
     )
 
     raw = call_llm(system_prompt, user_prompt, settings=settings, model=settings.planner_model)
     subquestions = _extract_json_array(raw) or _extract_bullets(raw)
 
-    if len(subquestions) >= 3:
-        return subquestions[:3]
+    if len(subquestions) >= target_count:
+        return subquestions[:target_count]
 
     if len(subquestions) == 0:
-        return _fallback_subquestions(question)
+        return _fallback_subquestions(question, target_count)
 
-    fallback = _fallback_subquestions(question)
+    fallback = _fallback_subquestions(question, target_count)
     combined = subquestions + [item for item in fallback if item not in subquestions]
-    if len(combined) < 3:
-        raise PlannerError("The planner could not produce exactly 3 sub-questions.")
-    return combined[:3]
+    if len(combined) < target_count:
+        raise PlannerError(f"The planner could not produce exactly {target_count} sub-questions.")
+    return combined[:target_count]

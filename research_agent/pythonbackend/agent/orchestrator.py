@@ -39,6 +39,47 @@ def _url_key(url: str) -> str:
     return url.strip().rstrip("/")
 
 
+def _estimate_subquestion_count(question: str, settings: Settings) -> int:
+    words = question.split()
+    lowered = question.lower()
+    complexity_terms = {
+        "strategy",
+        "strategies",
+        "market",
+        "compare",
+        "analysis",
+        "roadmap",
+        "launch",
+        "build",
+        "technical",
+        "legal",
+        "financial",
+        "business model",
+        "competitive",
+        "risk",
+        "risks",
+        "implementation",
+        "everything",
+        "detailed",
+        "defend",
+        "2026",
+    }
+    score = 0
+    if len(words) >= 18:
+        score += 2
+    elif len(words) >= 12:
+        score += 1
+    score += sum(1 for term in complexity_terms if term in lowered)
+    if " and " in lowered or "," in question or ";" in question:
+        score += 1
+
+    if score >= 6 or len(words) >= 30:
+        return settings.max_subquestions
+    if score >= 3 or len(words) >= 18:
+        return settings.medium_subquestions
+    return settings.min_subquestions
+
+
 def _scrape_urls_parallel(
     urls: list[str],
     settings: Settings,
@@ -131,7 +172,9 @@ def run_research(
     )
     _check_cancel(cancel_event)
     logger.info("Planning research")
-    subquestions = generate_subquestions(question, settings=settings)
+    subquestion_count = _estimate_subquestion_count(question, settings)
+    logger.info("Adaptive planner target: %s sub-questions", subquestion_count)
+    subquestions = generate_subquestions(question, settings=settings, target_count=subquestion_count)
     _check_cancel(cancel_event)
 
     logger.info("Generated sub-questions")
@@ -263,6 +306,7 @@ def run_research(
                 "evaluator_model": settings.evaluator_model,
                 "writer_model": settings.writer_model,
                 "cache_enabled": settings.cache_enabled,
+                "subquestion_count": subquestion_count,
             },
             "cache": configure_cache(
                 enabled=settings.cache_enabled,

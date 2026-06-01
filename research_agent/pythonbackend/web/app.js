@@ -28,6 +28,10 @@ const sourcesBlock = document.querySelector("#sourcesBlock");
 const failedPagesBlock = document.querySelector("#failedPagesBlock");
 const factsBlock = document.querySelector("#factsBlock");
 const cacheStatus = document.querySelector("#cacheStatus");
+const cacheDetails = document.querySelector("#cacheDetails");
+const historyList = document.querySelector("#historyList");
+const refreshHistoryButton = document.querySelector("#refreshHistoryButton");
+const clearCacheButton = document.querySelector("#clearCacheButton");
 const canvas = document.querySelector("#agentCanvas");
 
 let currentRunId = null;
@@ -105,6 +109,21 @@ function inlineMarkdown(text) {
   return html;
 }
 
+function formatDate(seconds) {
+  if (!seconds) return "Unknown time";
+  return new Date(seconds * 1000).toLocaleString();
+}
+
+function renderCacheSummary(summary) {
+  if (!summary) return;
+  const total = (summary.search_entries || 0) + (summary.scrape_entries || 0) + (summary.llm_entries || 0);
+  const label = `${summary.backend || "cache"}: ${total} entries, ${summary.run_history_entries || 0} runs`;
+  if (cacheDetails) {
+    cacheDetails.textContent = label;
+    cacheDetails.className = "pill subtle";
+  }
+}
+
 async function loadStatus() {
   try {
     const response = await fetch("/api/status");
@@ -125,6 +144,7 @@ async function loadStatus() {
       const label = cacheOn ? `Cache on (${hits} hits)` : "Cache off";
       setPill(cacheStatus, label, cacheOn ? "good" : "subtle");
     }
+    renderCacheSummary(status.cache_summary);
 
     maxIterationsInput.max = status.max_ui_iterations || 5;
     maxIterationsInput.value = status.max_iterations || 2;
@@ -133,6 +153,53 @@ async function loadStatus() {
     writerModelInput.value = status.writer_model || "";
   } catch {
     setPill(llmStatus, "Server offline", "bad");
+  }
+}
+
+async function loadHistory() {
+  if (!historyList) return;
+  try {
+    const response = await fetch("/api/history");
+    const payload = await response.json();
+    const runs = payload.runs || [];
+    if (!runs.length) {
+      historyList.innerHTML = '<p class="muted">No saved runs yet.</p>';
+      return;
+    }
+    historyList.innerHTML = runs.map((run) => {
+      const files = run.files || {};
+      const links = [
+        files.markdown ? `<a href="${files.markdown}" target="_blank">Markdown</a>` : "",
+        files.debug ? `<a href="${files.debug}" target="_blank">Debug</a>` : "",
+        files.log ? `<a href="${files.log}" target="_blank">Log</a>` : "",
+      ].filter(Boolean).join("");
+      const preview = run.answer_preview || run.error || "Run saved without a preview.";
+      const iterations = run.run_config?.max_iterations ? `${run.run_config.max_iterations} rounds` : "default rounds";
+      return `
+        <article class="history-item">
+          <div class="history-meta">
+            <span>${escapeHtml(run.status || "unknown")}</span>
+            <span>${escapeHtml(formatDate(run.created_at))}</span>
+            <span>${escapeHtml(iterations)}</span>
+          </div>
+          <h3>${escapeHtml(run.question || "Untitled run")}</h3>
+          <p>${escapeHtml(preview)}</p>
+          <div class="history-links">${links}</div>
+        </article>
+      `;
+    }).join("");
+  } catch {
+    historyList.innerHTML = '<p class="muted">Could not load run history.</p>';
+  }
+}
+
+async function loadCache() {
+  try {
+    const response = await fetch("/api/cache");
+    const summary = await response.json();
+    renderCacheSummary(summary);
+  } catch {
+    if (cacheDetails) cacheDetails.textContent = "Cache unavailable";
   }
 }
 
@@ -332,6 +399,8 @@ async function pollRun() {
     setControlsRunning(false);
     clearInterval(pollTimer);
     pollTimer = null;
+    loadStatus();
+    loadHistory();
   }
 }
 
@@ -368,6 +437,23 @@ form.addEventListener("submit", async (event) => {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(pollRun, 800);
   pollRun();
+});
+
+refreshHistoryButton?.addEventListener("click", () => {
+  loadStatus();
+  loadCache();
+  loadHistory();
+});
+
+clearCacheButton?.addEventListener("click", async () => {
+  clearCacheButton.disabled = true;
+  try {
+    await fetch("/api/cache/clear", { method: "POST" });
+    await loadStatus();
+    await loadCache();
+  } finally {
+    clearCacheButton.disabled = false;
+  }
 });
 
 cancelButton.addEventListener("click", async () => {
@@ -459,4 +545,6 @@ window.addEventListener("resize", () => {
 });
 
 loadStatus();
+loadCache();
+loadHistory();
 drawCanvas();

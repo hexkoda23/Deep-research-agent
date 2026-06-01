@@ -54,9 +54,9 @@ Read in this order the first time you open the repo:
 | 2 | `ui.py` | UI entry: starts HTTP server |
 | 3 | `pythonbackend/agent/orchestrator.py` | **Main loop**: plan → search → scrape → KB → evaluate → write |
 | 4 | `pythonbackend/agent/models.py` | Data shapes: sources, facts, search batches |
-| 5 | `pythonbackend/agent/planner.py` | LLM → 3 sub-questions |
+| 5 | `pythonbackend/agent/planner.py` | LLM → adaptive sub-questions |
 | 6 | `pythonbackend/agent/tools.py` | Search + scrape (+ cache hooks) |
-| 7 | `pythonbackend/agent/cache.py` | Disk cache for search/scrape |
+| 7 | `pythonbackend/agent/cache.py` | SQLite cache for search/scrape/LLM/run history |
 | 8 | `pythonbackend/agent/knowledge_base.py` | Scoring, fact extraction, writer trim |
 | 9 | `pythonbackend/agent/evaluator.py` | “Anything missing?” loop |
 | 10 | `pythonbackend/agent/writer.py` | Final Markdown + citations |
@@ -127,13 +127,13 @@ Location: `pythonbackend/agent/orchestrator.py`
 High-level steps:
 
 1. Load settings from `.env` (`config.load_settings()`).
-2. Configure disk cache (`cache.configure_cache()`).
-3. **Plan** — `generate_subquestions(question)` → 3 queries.
+2. Configure SQLite cache (`cache.configure_cache()`).
+3. **Plan** — estimate difficulty, then `generate_subquestions(question)` → 3, 5, or 7 queries.
 4. **Loop** (up to `MAX_ITERATIONS`):
    - **Search** each new query via `web_search()` (cache-aware).
    - **Scrape** unique URLs in parallel via `scrape_page()` (cache-aware).
    - **Build KB** — `build_knowledge_base(search_batches, scraped_pages)`.
-   - **Evaluate** — `evaluate_research_coverage(...)` → more queries or stop.
+   - **Evaluate** — `evaluate_research_coverage(...)` → more queries or stop. LLM responses can come from cache.
 5. **Write** — `write_final_answer(...)` using trimmed high-quality evidence.
 6. **Save** — Markdown, debug JSON, log under `outputs/`.
 
