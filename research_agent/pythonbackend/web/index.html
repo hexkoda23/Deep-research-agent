@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Research Agent</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Local Deep Research</p>
+          <h1>Research Agent</h1>
+        </div>
+        <div class="status-pills" aria-live="polite">
+          <span class="pill" id="llmStatus">LLM</span>
+          <span class="pill" id="searchStatus">Search</span>
+          <span class="pill" id="loopStatus">Loop</span>
+          <span class="pill subtle" id="cacheStatus">Cache</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="query-panel">
+          <div class="canvas-wrap" aria-hidden="true">
+            <canvas id="agentCanvas"></canvas>
+            <div class="canvas-label">
+              <span id="runStateDot"></span>
+              <span id="runStateText">Idle</span>
+            </div>
+          </div>
+
+          <form id="researchForm" class="composer">
+            <label for="question">Research question</label>
+            <textarea
+              id="question"
+              name="question"
+              rows="5"
+              spellcheck="true"
+            >What are the best strategies for launching a creator marketplace in 2026?</textarea>
+
+            <div class="run-controls">
+              <label>
+                Max iterations
+                <input id="maxIterations" type="number" min="1" max="5" step="1" value="2" />
+              </label>
+              <label>
+                Planner model
+                <input id="plannerModel" type="text" autocomplete="off" />
+              </label>
+              <label>
+                Evaluator model
+                <input id="evaluatorModel" type="text" autocomplete="off" />
+              </label>
+              <label>
+                Writer model
+                <input id="writerModel" type="text" autocomplete="off" />
+              </label>
+            </div>
+
+            <div class="composer-actions">
+              <button id="runButton" type="submit">
+                <span class="button-icon">-></span>
+                Run Research
+              </button>
+              <button id="cancelButton" type="button" class="danger-button" disabled>Cancel</button>
+              <button id="clearButton" type="button" class="ghost-button">Clear</button>
+            </div>
+          </form>
+
+          <div class="steps" aria-label="Run stages">
+            <div class="step" data-step="planning"><span></span>Plan</div>
+            <div class="step" data-step="search"><span></span>Search</div>
+            <div class="step" data-step="scrape"><span></span>Scrape</div>
+            <div class="step" data-step="evaluate"><span></span>Evaluate</div>
+            <div class="step" data-step="write"><span></span>Write</div>
+          </div>
+        </section>
+
+        <section class="run-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Run Monitor</p>
+              <h2 id="runTitle">No active run</h2>
+            </div>
+            <span class="timer" id="timer">0.0s</span>
+          </div>
+
+          <div class="log-box" id="logBox" aria-live="polite">
+            <p class="muted">Logs will appear here.</p>
+          </div>
+
+          <div class="file-links" id="fileLinks"></div>
+        </section>
+
+        <section class="evidence-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Evidence</p>
+              <h2>Source Quality</h2>
+            </div>
+            <span class="pill subtle" id="sourceSummary">No sources yet</span>
+          </div>
+
+          <div class="evidence-grid">
+            <details class="evidence-block collapsible" id="sourcesBlock">
+              <summary class="block-head collapsible-trigger">
+                <h3>Sources</h3>
+                <span class="collapsible-meta">
+                  <span id="factsSummary">0 facts</span>
+                  <span class="collapse-chevron" aria-hidden="true"></span>
+                </span>
+              </summary>
+              <div class="collapsible-body">
+                <div class="source-table-wrap">
+                  <table class="source-table">
+                    <thead>
+                      <tr>
+                        <th>Score</th>
+                        <th>Source</th>
+                        <th>Domain</th>
+                        <th>Facts</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sourceTableBody">
+                      <tr>
+                        <td colspan="5" class="empty-cell">Run research to inspect sources.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+
+            <details class="evidence-block collapsible" id="failedPagesBlock">
+              <summary class="block-head collapsible-trigger">
+                <h3>Failed Pages</h3>
+                <span class="collapsible-meta">
+                  <span id="failedSummary">0 failed</span>
+                  <span class="collapse-chevron" aria-hidden="true"></span>
+                </span>
+              </summary>
+              <div class="collapsible-body">
+                <div id="failedPages" class="failed-pages">
+                  <p class="muted">Failed scrapes will appear here.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="evidence-block collapsible facts-block" id="factsBlock">
+              <summary class="block-head collapsible-trigger">
+                <h3>Knowledge Facts</h3>
+                <span class="collapsible-meta">
+                  <span id="visibleFactsSummary">0 shown</span>
+                  <span class="collapse-chevron" aria-hidden="true"></span>
+                </span>
+              </summary>
+              <div class="collapsible-body">
+                <div id="factsList" class="facts-list">
+                  <p class="muted">Extracted facts will appear here after a run completes.</p>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section class="answer-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Final Report</p>
+              <h2>Answer</h2>
+            </div>
+            <span class="pill subtle" id="answerStatus">Waiting</span>
+          </div>
+          <article id="answer" class="answer">
+            <p class="muted">The final answer will render here when the run completes.</p>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
