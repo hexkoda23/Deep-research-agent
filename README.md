@@ -18,16 +18,10 @@ copy .env.example .env
 python ui.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765)
 
-CLI:
 
-```bash
-cd research_agent
-python main.py "What are the best strategies for launching a creator marketplace in 2026?"
-```
 
-## Documentation (for you and for sharing)
+## Documentation 
 
 | Doc | Use when |
 |-----|----------|
@@ -36,4 +30,4 @@ python main.py "What are the best strategies for launching a creator marketplace
 | [research_agent/CODEBASE.md](research_agent/CODEBASE.md) | Share the **code** (what to zip, what to read, entry points) |
 | [research_agent/DEFENSE_GUIDE.md](research_agent/DEFENSE_GUIDE.md) | Design decisions and phase history |
 
-**Sharing with others:** send them `research_agent/` (without `.env`, `.venv`, `cache/`) plus links to `CODEBASE.md` and `FLOW.md`.
+
