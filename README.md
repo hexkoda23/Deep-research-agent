@@ -28,6 +28,6 @@ python ui.py
 | [research_agent/README.md](research_agent/README.md) | Install, configure, run |
 | [research_agent/FLOW.md](research_agent/FLOW.md) | Explain **runtime flow** (demo, diagram) |
 | [research_agent/CODEBASE.md](research_agent/CODEBASE.md) | Share the **code** (what to zip, what to read, entry points) |
-| [research_agent/DEFENSE_GUIDE.md](research_agent/DEFENSE_GUIDE.md) | Design decisions and phase history |
+
 
 
